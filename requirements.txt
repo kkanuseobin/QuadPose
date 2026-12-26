@@ -1,0 +1,8 @@
+# Tested with Python 3.10, PyTorch 2.5.1 (CUDA 12.1), and torchvision 0.20.1.
+torch>=2.5
+torchvision>=0.20
+numpy>=2.0
+pillow
+tqdm
+# Only for the "QuadPose + GT joints" row of test/eval_go2.py
+opencv-python-headless

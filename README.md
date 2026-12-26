@@ -19,8 +19,6 @@ Seobin Hwang, Ji-Seong Beom, and Yeong-Jun Cho
 
 QuadPose estimates the full 3D state of a quadruped robot from the video of one external RGB camera: the 6-DoF base pose and the 12 leg joint angles, in metric scale and in the camera frame. The repository also covers **QuadSyn**, a synthetic video benchmark for Boston Dynamics Spot and Unitree Go2, and a real-world Go2 evaluation set with 3D ground truth.
 
-<!-- TODO(release): put the demo GIFs here (selected real Go2 segments: video overlay, side view, per-frame ADD). -->
-
 ## 💡 How it works
 
 | Stage | Input | Output | Network |
@@ -35,7 +33,7 @@ The method needs the camera intrinsics `K`, the link lengths of the robot (from 
 
 | Item | Status |
 |---|---|
-| Go2 code (training, evaluation) | 🚧 In preparation |
+| Go2 code (training, evaluation) | ✅ Available |
 | Go2 weights | 🚧 In preparation |
 | Spot code and weights | 🚧 In preparation |
 | QuadSyn (`spot_syn`, `go2_syn`) and real Go2 set (`go2_real`) | 🚧 In preparation |
@@ -52,12 +50,10 @@ QuadPose/
 ├─ quadpose/     Networks, data loaders, forward kinematics
 ├─ train/        Training scripts for Stages 1, 2, and 3
 ├─ test/         Evaluation on synthetic and real data
-└─ baselines/    Scripts and settings for the compared methods
+└─ baselines/    Settings of the compared methods
 ```
 
 ## 🛠️ Installation
-
-<!-- TODO(release): add requirements.txt and the tested PyTorch / CUDA versions. -->
 
 ```bash
 git clone https://github.com/kkanuseobin/QuadPose.git
@@ -68,6 +64,8 @@ conda activate quadpose
 pip install -r requirements.txt
 ```
 
+Tested with Python 3.10, PyTorch 2.5.1 (CUDA 12.1), and torchvision 0.20.1.
+
 ## 📦 Weights and data
 
 Download the files from the [Google Drive folder](https://drive.google.com/drive/folders/18VTSGyu8Ykhf9_8PlUSK5t7r-eoi0p6-) and arrange them as follows.
@@ -77,13 +75,16 @@ QuadPose/
 ├─ weights/
 │  ├─ checksums_go2.txt
 │  └─ go2/
-│     ├─ stage1_keypoint.pth    407.3 MB
-│     ├─ stage2_joint.pth         6.5 MB
-│     └─ stage3_pose.pth         14.5 MB
+│     ├─ stage1_keypoint.pth    136.0 MB
+│     ├─ stage2_joint.pth         2.2 MB
+│     └─ stage3_pose.pth          6.3 MB
 └─ data/
    ├─ spot_syn/
    ├─ go2_syn/
+   │  ├─ go2syn/bg_01/scene_01/   go2_*.png, go2_*.json
+   │  └─ quad/081_quad_go2+_01/   go2_*.png, go2_*.json
    └─ go2_real/
+      └─ <scene>/                 go2_*.png, go2_*.json
 ```
 
 `weights_go2.zip` already contains the `weights/` folder, so unzip it in the repository root and check the files:
@@ -164,11 +165,11 @@ python train/train_pose_07_go2.py \
   --output_dir ./outputs/go2_pose
 ```
 
-For Go2, Stages 2 and 3 are trained on ground-truth 2D keypoints, so they do not have to wait for Stage 1. At test time they receive the keypoints predicted by Stage 1.
+For Go2, Stages 2 and 3 are trained on ground-truth 2D keypoints, so they do not have to wait for Stage 1. At test time they receive the keypoints predicted by Stage 1. To train JointNet on predicted keypoints instead, run `train/predict_keypoints_go2.py` and pass `--use_predicted_keypoints --pred_root <folder>` to Stage 2.
+
+To evaluate your own model, copy the Stage 1 and Stage 3 checkpoints (`best_model_l1.pth` and `checkpoints/best.pth`) to one folder as `stage1_keypoint.pth` and `stage3_pose.pth`, and pass it as `--weights`.
 
 ## 🧪 Evaluation
-
-<!-- TODO(release): test/eval_go2.py does not exist yet. Build it from eval_ours.py (inside eval_real4.sh) and ours_k.py (inside eval_real4_k.sh), then check that both commands reproduce the "QuadPose" rows below. -->
 
 ```bash
 # Synthetic Go2, test split
@@ -178,20 +179,16 @@ python test/eval_go2.py --data_root ./data/go2_syn --split_file ./configs/go2_fu
 python test/eval_go2.py --data_root ./data/go2_real --weights ./weights/go2 --map_intrinsics
 ```
 
+The script prints the PCK, ADD, and AUC of the [Results](#-results) tables and saves the metrics, the scores of each scene, and the predictions to `./outputs/eval_go2`. The "QuadPose + GT joints" row needs OpenCV.
+
 ### 📷 Using another camera
 
 The Go2 model was trained with one camera (`fx = fy = 1108.5`, `cx = 640`, `cy = 360`, 1280 x 720). ⚠️ **For a camera with a different focal length, map the 2D keypoints to the training intrinsics before Stage 3.** Without this step the estimated distance is wrong: on the real Go2 set (`fx = 905.9`) the median ADD is 118.6 cm without the mapping and 32.3 cm with it.
 
 ```python
-import numpy as np
+from quadpose.camera import K_TRAIN, map_to_training_camera
 
-K_TRAIN = np.array([[1108.512451, 0, 640], [0, 1108.512451, 360], [0, 0, 1]])
-
-def map_to_training_camera(uv, K):
-    """uv: (..., 2) undistorted pixels of a camera with intrinsics K."""
-    f, c = K[[0, 1], [0, 1]], K[:2, 2]
-    f_train, c_train = K_TRAIN[[0, 1], [0, 1]], K_TRAIN[:2, 2]
-    return (uv - c) / f * f_train + c_train
+uv_mapped = map_to_training_camera(uv, K)   # uv: (..., 2) undistorted pixels, K: 3 x 3 intrinsics of your camera
 ```
 
 Pass the mapped keypoints together with `K_TRAIN` to Stage 3, and compute the bounding box from the mapped keypoints. The output is still the metric pose in the frame of your camera. Remove lens distortion first.
@@ -270,7 +267,7 @@ Waiting for two future frames adds about 67 ms at 30 FPS.
 
 ## 🥊 Baselines
 
-We retrained the compared methods on the same synthetic data. `baselines/` contains only our scripts and settings. Please get the code from the original repositories and follow their licenses.
+We retrained the compared methods on the same synthetic data. [`baselines/`](baselines/README.md) lists our settings. Please get the code from the original repositories and follow their licenses.
 
 - DREAM: https://github.com/NVlabs/DREAM
 - SGTAPose: https://github.com/Nimolty/SGTAPose
