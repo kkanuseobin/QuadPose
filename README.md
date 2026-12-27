@@ -34,7 +34,7 @@ The method needs the camera intrinsics `K`, the link lengths of the robot (from 
 | Item | Status |
 |---|---|
 | Go2 code (training, evaluation) | ✅ Available |
-| Go2 weights | 🚧 In preparation |
+| Go2 weights | ✅ Available |
 | Spot code and weights | 🚧 In preparation |
 | QuadSyn (`spot_syn`, `go2_syn`) and real Go2 set (`go2_real`) | 🚧 In preparation |
 
