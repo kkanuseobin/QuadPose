@@ -284,12 +284,11 @@ We retrained the compared methods on the same synthetic data. [`baselines/`](bas
 The paper is under review. Please cite it as follows for now:
 
 ```bibtex
-@misc{hwang2026quadpose,
-  title  = {Video-Based 18-DoF 3D Pose Estimation of Articulated Quadruped Robots from an External Monocular Camera},
-  author = {Hwang, Seobin and Beom, Ji-Seong and Cho, Yeong-Jun},
-  year   = {2026},
-  note   = {Manuscript under review},
-  url    = {https://github.com/kkanuseobin/QuadPose}
+@article{hwang2026camera,
+  title={Camera-to-Quadruped Robot Pose Estimation from Sequential Images},
+  author={Hwang, Seobin and Beom, Ji-Seong and Cho, Yeong-Jun},
+  journal={arXiv preprint arXiv:2610.36599},
+  year={2026}
 }
 ```
 
