@@ -9,7 +9,8 @@ Real Go2 (the camera differs from the training camera, so map its intrinsics):
     python test/eval_go2.py --data_root ./data/go2_real --weights ./weights/go2 --map_intrinsics
 
 Boxes come from the ground-truth keypoints. Every frame is evaluated. Rows of the output:
-    QuadPose              2D keypoints and joint angles predicted
+    QuadPose              2D keypoints and joint angles predicted, with the position fitting
+    Without fitting       the same, directly from Stage 3 (--no_position_fit reports only this)
     QuadPose + GT joints  PnP between the predicted 2D keypoints and the 3D keypoints given by
                           the ground-truth joint angles (needs opencv-python)
     GT 2D input           ground-truth 2D keypoints as the input of Stage 3
@@ -30,6 +31,7 @@ from tqdm import tqdm
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from quadpose.camera import K_TRAIN, map_to_training_camera
 from quadpose.dataset_go2 import Go2SynDataset2DPred, load_splits, split_indices
+from quadpose.fitting import fit_position
 from quadpose.metrics import add_error, add_metrics, keypoint_metrics, rotation_error_deg
 from quadpose.network_04 import load_keypoint_detector
 from quadpose.network_pose_07_go2 import load_pose_estimator
@@ -50,6 +52,8 @@ def parse_args():
     p.add_argument('--split', type=str, default='test')
     p.add_argument('--map_intrinsics', action='store_true',
                    help='map the 2D keypoints to the training camera before Stage 3')
+    p.add_argument('--no_position_fit', action='store_true',
+                   help='report the output of Stage 3 without the position fitting')
     p.add_argument('--output_dir', type=str, default='./outputs/eval_go2')
     p.add_argument('--batch_size', type=int, default=32)
     p.add_argument('--num_workers', type=int, default=4)
@@ -159,15 +163,27 @@ def main():
         return estimate_pose(model, dataset, points, K, gt['image_size'], windows,
                              args.map_intrinsics, device)
 
-    pose = run(uv)
+    def fit(pose, points):
+        """Position fitting with the original pixels and intrinsics."""
+        if args.no_position_fit:
+            return pose
+        points_3d, translation = fit_position(pose['keypoints_3d_cam'], pose['body_translation'],
+                                              points, K)
+        return {**pose, 'keypoints_3d_cam': points_3d, 'body_translation': translation}
+
+    stage3 = run(uv)
+    pose = fit(stage3, uv)
     add = {'QuadPose': add_error(pose['keypoints_3d_cam'], gt_3d)}
+    if not args.no_position_fit:
+        add['Without fitting'] = add_error(stage3['keypoints_3d_cam'], gt_3d)
     try:
         points_base = np.einsum('nki,nij->nkj', gt_3d.astype(np.float64) - gt['translation_cam'][:, None],
                                 gt['rotation_cam'])
         add['QuadPose + GT joints'] = add_error(solve_pnp(uv, points_base, K), gt_3d)
     except ImportError:
         print("ℹ️  opencv-python is not installed, so 'QuadPose + GT joints' is skipped")
-    add['GT 2D input'] = add_error(run(gt['keypoints_2d'])['keypoints_3d_cam'], gt_3d)
+    gt_2d = gt['keypoints_2d']
+    add['GT 2D input'] = add_error(fit(run(gt_2d), gt_2d)['keypoints_3d_cam'], gt_3d)
 
     # Report
     results = {

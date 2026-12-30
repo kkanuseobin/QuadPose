@@ -6,6 +6,7 @@
 
 Seobin Hwang, Ji-Seong Beom, and Yeong-Jun Cho
 
+[![arXiv](https://img.shields.io/badge/arXiv-2610.36599-B31B1B?logo=arxiv&logoColor=white)](https://arxiv.org/abs/2610.36599)
 ![Python](https://img.shields.io/badge/Python-3.10-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)
 [![License](https://img.shields.io/badge/Code-MIT-green)](LICENSE)
@@ -15,7 +16,7 @@ Seobin Hwang, Ji-Seong Beom, and Yeong-Jun Cho
 
 </div>
 
-*Selected frames from real Go2 video. 🟢 Ground truth, 🟠 QuadPose. Left: projected onto the image. Right: seen from the side. See [Results](#-results) for the scores over all frames.*
+*Selected frames from real Go2 video. 🟢 Ground truth, 🟠 QuadPose. Left: projected onto the image. Right: seen from the side. These are among the best frames. The median ADD over all 7,585 real frames is 19.1 cm (see [Results](#-results)).*
 
 QuadPose estimates the full 3D state of a quadruped robot from the video of one external RGB camera: the 6-DoF base pose and the 12 leg joint angles, in metric scale and in the camera frame. The repository also covers **QuadSyn**, a synthetic video benchmark for Boston Dynamics Spot and Unitree Go2, and a real-world Go2 evaluation set with 3D ground truth.
 
@@ -27,6 +28,8 @@ QuadPose estimates the full 3D state of a quadruped robot from the video of one 
 | 2️⃣ JointNet | 12 keypoints | 12 joint angles | MLP, frozen during Stage 3 |
 | 3️⃣ Temporal pose estimator | Keypoints of 5 frames, joint angles, camera intrinsics `K` | Base pose and 12 3D keypoints | Temporal convolution, weighted pooling, forward kinematics |
 
+For Go2, a final **position fitting** step moves the predicted robot so that its projection agrees with the predicted 2D keypoints. The rotation and the joint angles stay fixed, so only the three position values are solved, by linear least squares. It has no learned or tuned value.
+
 The method needs the camera intrinsics `K`, the link lengths of the robot (from its URDF), and a 2D bounding box of the robot in each frame. The 5-frame window is centered on the target frame, so online use waits for two future frames.
 
 ## 🚦 Release status
@@ -36,9 +39,10 @@ The method needs the camera intrinsics `K`, the link lengths of the robot (from 
 | Go2 code (training, evaluation) | ✅ Available |
 | Go2 weights | ✅ Available |
 | Spot code and weights | 🚧 In preparation |
-| QuadSyn (`spot_syn`, `go2_syn`) and real Go2 set (`go2_real`) | 🚧 In preparation |
+| Go2 data: synthetic (`go2_syn`) and real (`go2_real`) | ✅ Available |
+| Spot data: synthetic (`spot_syn`) | 🚧 In preparation |
 
-Weights and data will be available in this [Google Drive folder](https://drive.google.com/drive/folders/18VTSGyu8Ykhf9_8PlUSK5t7r-eoi0p6-).
+Weights and data are in this [Google Drive folder](https://drive.google.com/drive/folders/18VTSGyu8Ykhf9_8PlUSK5t7r-eoi0p6-).
 
 ## 📁 Repository structure
 
@@ -68,7 +72,16 @@ Tested with Python 3.10, PyTorch 2.5.1 (CUDA 12.1), and torchvision 0.20.1.
 
 ## 📦 Weights and data
 
-Download the files from the [Google Drive folder](https://drive.google.com/drive/folders/18VTSGyu8Ykhf9_8PlUSK5t7r-eoi0p6-) and arrange them as follows.
+Download the files from the [Google Drive folder](https://drive.google.com/drive/folders/18VTSGyu8Ykhf9_8PlUSK5t7r-eoi0p6-) into the repository root, check them, and unzip them there:
+
+```bash
+sha256sum -c checksums.txt --ignore-missing
+unzip weights_go2.zip
+unzip go2_syn.zip     # synthetic Go2, for training and evaluation
+unzip go2_real.zip    # real Go2, for evaluation only
+```
+
+The archives already contain the `weights/` and `data/` folders, so the files end up as follows:
 
 ```
 QuadPose/
@@ -79,19 +92,12 @@ QuadPose/
 │     ├─ stage2_joint.pth         2.2 MB
 │     └─ stage3_pose.pth          6.3 MB
 └─ data/
-   ├─ spot_syn/
+   ├─ spot_syn/                   (in preparation)
    ├─ go2_syn/
    │  ├─ go2syn/bg_01/scene_01/   go2_*.png, go2_*.json
    │  └─ quad/081_quad_go2+_01/   go2_*.png, go2_*.json
    └─ go2_real/
       └─ <scene>/                 go2_*.png, go2_*.json
-```
-
-`weights_go2.zip` already contains the `weights/` folder, so unzip it in the repository root and check the files:
-
-```bash
-unzip weights_go2.zip
-sha256sum -c weights/checksums_go2.txt
 ```
 
 ### 🗂️ Datasets
@@ -179,11 +185,11 @@ python test/eval_go2.py --data_root ./data/go2_syn --split_file ./configs/go2_fu
 python test/eval_go2.py --data_root ./data/go2_real --weights ./weights/go2 --map_intrinsics
 ```
 
-The script prints the PCK, ADD, and AUC of the [Results](#-results) tables and saves the metrics, the scores of each scene, and the predictions to `./outputs/eval_go2`. The "QuadPose + GT joints" row needs OpenCV.
+The script prints the PCK, ADD, and AUC of the [Results](#-results) tables and saves the metrics, the scores of each scene, and the predictions to `./outputs/eval_go2`. The "QuadPose + GT joints" row needs OpenCV. Add `--no_position_fit` to turn the position fitting off.
 
 ### 📷 Using another camera
 
-The Go2 model was trained with one camera (`fx = fy = 1108.5`, `cx = 640`, `cy = 360`, 1280 x 720). ⚠️ **For a camera with a different focal length, map the 2D keypoints to the training intrinsics before Stage 3.** Without this step the estimated distance is wrong: on the real Go2 set (`fx = 905.9`) the median ADD is 118.6 cm without the mapping and 32.3 cm with it.
+The Go2 model was trained with one camera (`fx = fy = 1108.5`, `cx = 640`, `cy = 360`, 1280 x 720). ⚠️ **For a camera with a different focal length, map the 2D keypoints to the training intrinsics before Stage 3.** Without this step the estimated distance is wrong: on the real Go2 set (`fx = 905.9`) the median ADD of Stage 3 is 118.6 cm without the mapping and 32.3 cm with it (19.1 cm after the position fitting).
 
 ```python
 from quadpose.camera import K_TRAIN, map_to_training_camera
@@ -191,9 +197,11 @@ from quadpose.camera import K_TRAIN, map_to_training_camera
 uv_mapped = map_to_training_camera(uv, K)   # uv: (..., 2) undistorted pixels, K: 3 x 3 intrinsics of your camera
 ```
 
-Pass the mapped keypoints together with `K_TRAIN` to Stage 3, and compute the bounding box from the mapped keypoints. The output is still the metric pose in the frame of your camera. Remove lens distortion first.
+Pass the mapped keypoints together with `K_TRAIN` to Stage 3, and compute the bounding box from the mapped keypoints. The output is still the metric pose in the frame of your camera. The position fitting (`quadpose/fitting.py`) then takes the original pixels and the intrinsics of your camera. Remove lens distortion first.
 
 ## 📊 Results
+
+The numbers below follow the revised manuscript, so some of them differ from [arXiv v1](https://arxiv.org/abs/2610.36599).
 
 PCK is the percentage of 2D keypoints within a pixel threshold. ADD is the mean 3D distance over the 12 keypoints. For the two Go2 tables, PCK AUC is computed over 0 to 30 px and ADD AUC over 0 to 30 cm, and missed keypoints and unsolved frames count as failures.
 
@@ -203,7 +211,8 @@ PCK is the percentage of 2D keypoints within a pixel threshold. ADD is the mean 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | *Joint angles predicted* | | | | | | | |
 | RoboPEPP | 44.4 | 63.7 | 75.8 | 74.2 | 7.4 | 11.4 | 56.9 |
-| **QuadPose** | **65.0** | **86.8** | **94.8** | **89.6** | **9.6** | **19.5** | **32.3** |
+| **QuadPose** | **65.0** | **86.8** | **94.8** | **89.6** | **27.2** | **37.1** | **19.1** |
+| QuadPose, without position fitting | 65.0 | 86.8 | 94.8 | 89.6 | 9.6 | 19.5 | 32.3 |
 | *Ground-truth joint angles given* | | | | | | | |
 | SGTAPose | 0.9 | 2.1 | 3.6 | 4.3 | 1.6 | 1.8 | - |
 | DREAM | 32.0 | 64.7 | 81.5 | 74.6 | 30.0 | 40.2 | 17.6 |
@@ -212,7 +221,7 @@ PCK is the percentage of 2D keypoints within a pixel threshold. ADD is the mean 
 
 - QuadPose and RoboPEPP use ground-truth boxes. DREAM and SGTAPose use full images.
 - "+ GT joints" solves PnP between the 2D keypoints of the method and the 3D keypoints given by the ground-truth joint angles, as DREAM does.
-- QuadPose uses the intrinsics mapping described above.
+- QuadPose uses the intrinsics mapping and the position fitting described above.
 - SGTAPose is run without its optional pose refinement. It solves fewer than half of the frames, so its median is undefined.
 
 **2D keypoints (selected frames).** Green circles have a radius of 5 px. Orange dots are predictions within 5 px, and red crosses are larger errors.
@@ -222,7 +231,7 @@ PCK is the percentage of 2D keypoints within a pixel threshold. ADD is the mean 
 <details>
 <summary>🔍 <b>3D pose comparison (one selected frame per scene)</b></summary>
 
-Green is the ground truth and orange is the estimate, projected onto the image (left) and seen from the side with depth on the horizontal axis (right). SGTAPose is not shown because it solves only 13.8% of the frames.
+Green is the ground truth and orange is the estimate, projected onto the image (left) and seen from the side with depth on the horizontal axis (right). These frames were selected for the low error of QuadPose ("Ours"), so see the table for the average case. SGTAPose is not shown because it solves only 13.8% of the frames.
 
 <img src="assets/real_3d.png" width="100%" alt="3D pose comparison on real Go2 video">
 
@@ -235,21 +244,22 @@ Green is the ground truth and orange is the estimate, projected onto the image (
 | SGTAPose (GT joints) | 24.5 | 39.3 | 48.0 | 46.1 | 18.1 | 20.9 | 404 |
 | DREAM (GT joints) | 54.0 | 78.4 | 85.4 | 79.5 | 42.1 | 47.4 | 13.5 |
 | RoboPEPP | 72.0 | 87.8 | 95.3 | 90.9 | 42.5 | 50.4 | 12.3 |
-| **QuadPose** | **94.9** | **98.0** | **99.4** | **97.5** | **55.8** | **58.4** | **8.4** |
+| **QuadPose** | **94.9** | **98.0** | **99.4** | **97.5** | **58.7** | **63.7** | **7.8** |
+| QuadPose, without position fitting | 94.9 | 98.0 | 99.4 | 97.5 | 55.8 | 58.4 | 8.4 |
 
 The input conditions are the same as in the real Go2 table.
 
 ### 🐕‍🦺 Synthetic Spot (6,000 test frames)
 
-| Method | PCK@2.5 | PCK@5 | PCK@10 | PCK AUC | ADD@10 cm | ADD AUC | ADD median (cm) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| DREAM | 24.5 | 75.6 | 98.5 | 61.1 | 19.1 | 8.4 | 31.9 |
-| YOLOv8-pose | 70.4 | 92.5 | 99.0 | 88.9 | - | - | - |
-| SGTAPose | 86.6 | 96.6 | 99.2 | 87.0 | 52.1 | 57.0 | 9.3 |
-| RoboPEPP | 70.5 | 86.8 | 96.1 | 76.0 | 23.6 | 51.6 | 14.0 |
-| **QuadPose** | **92.2** | **97.6** | **99.6** | **95.5** | **69.5** | **67.0** | **6.7** |
+| Method | PCK@2.5 | PCK@5 | PCK@10 | ADD@10 cm | ADD median (cm) |
+|---|---:|---:|---:|---:|---:|
+| DREAM | 24.5 | 75.6 | 98.5 | 19.1 | 31.9 |
+| YOLOv8-pose | 70.4 | 92.5 | 99.0 | - | - |
+| SGTAPose | 86.6 | 96.6 | 99.2 | 52.1 | 9.3 |
+| RoboPEPP | 70.5 | 86.8 | 96.1 | 23.6 | 14.0 |
+| **QuadPose** | **92.2** | **97.6** | **99.6** | **69.5** | **6.7** |
 
-The mean joint-angle error of QuadPose on Spot is 3.65°.
+The mean joint-angle error of QuadPose on Spot is 3.65°. The Spot results do not use the position fitting.
 
 ### ⚡ Speed
 
@@ -263,7 +273,7 @@ Measured on one NVIDIA H200 GPU with batch size 1 and 1280 x 720 input, from the
 | SGTAPose | 31.61 | 31.6 | 59.9M |
 | DREAM | 66.01 | 15.2 | 22.4M |
 
-Waiting for two future frames adds about 67 ms at 30 FPS.
+The position fitting is not included. It takes 0.03 ms per frame on a CPU. Waiting for two future frames adds about 67 ms at 30 FPS.
 
 ## 🥊 Baselines
 
@@ -281,14 +291,17 @@ We retrained the compared methods on the same synthetic data. [`baselines/`](bas
 
 ## 📝 Citation
 
-The paper is under review. Please cite it as follows for now:
+The paper is on [arXiv](https://arxiv.org/abs/2610.36599), and a revised version is under review. Please cite:
 
 ```bibtex
-@article{hwang2026camera,
-  title={Camera-to-Quadruped Robot Pose Estimation from Sequential Images},
-  author={Hwang, Seobin and Beom, Ji-Seong and Cho, Yeong-Jun},
-  journal={arXiv preprint arXiv:2610.36599},
-  year={2026}
+@misc{hwang2026quadpose,
+  title         = {Camera-to-Quadruped Robot Pose Estimation from Sequential Images},
+  author        = {Hwang, Seobin and Beom, Ji-Seong and Cho, Yeong-Jun},
+  year          = {2026},
+  eprint        = {2610.36599},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.RO},
+  url           = {https://arxiv.org/abs/2610.36599}
 }
 ```
 
